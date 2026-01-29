@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -80,8 +81,6 @@ int main(int argc, char **argv) {
   Options o = {.wpm = 300, .color = Magenta, .focus = 1};
   read_options(&o, argc, argv);
 
-  char buffer[256] = "";
-
   if (isatty(fileno(stdin))) {
     printf("Use standard input to call me!!");
     return 1;
@@ -93,32 +92,54 @@ int main(int argc, char **argv) {
   char word[256] = "";
   char left[128] = "";
   char right[128] = "";
+  char buffer[256] = "";
 
-  while (scanf("%255s", word) != -1) {
+  int c = 1;
+  int b_size = 256;
 
-    struct winsize w;
-    ioctl(STDOUT_FILENO, TIOCGWINSZ, &w);
+  char *word_buffer = malloc(sizeof(char) * b_size);
 
-    int len = strlen(word);
+  while (c > 0) {
 
-    slice(word, left, 0, (len / 2));
-    slice(word, right, (len / 2), len);
+    int i = 0;
 
-    int j;
-    if (o.focus) {
-      int wrapped_size = calculate_wrapped_size(1);
-      char *wrapped = malloc(sizeof(char) * wrapped_size);
-      wrap_char_with_color(wrapped, wrapped_size, right[0], o.color);
-
-      j = snprintf(buffer, 256, "\e[2K\r\e[%d;%dH%s%s%s", w.ws_row / 2,
-                   (w.ws_col - len) / 2, left, wrapped, right + 1);
-    } else {
-      j = snprintf(buffer, 256, "\e[2K\r\e[%d;%dH%s%c%s", w.ws_row / 2,
-                   (w.ws_col - len) / 2, left, right[0], right + 1);
+    while ((c = fgetc(stdin)) != EOF && !isspace(c)) {
+      if (c == '\b') {
+        if (i > 0)
+          i--;
+        continue;
+      }
+      word_buffer[i++] = c;
     }
-    write(STDOUT_FILENO, buffer, j);
+    word_buffer[i] = 0;
 
-    msleep(60000 / o.wpm);
+    if (i > 0) {
+
+      struct winsize w;
+      ioctl(STDOUT_FILENO, TIOCGWINSZ, &w);
+
+      int len = i;
+      slice(word_buffer, left, 0, (len / 2));
+      slice(word_buffer, right, (len / 2), len);
+
+      int j;
+
+      if (o.focus) {
+        int wrapped_size = calculate_wrapped_size(1);
+        char *wrapped = malloc(sizeof(char) * wrapped_size);
+        wrap_char_with_color(wrapped, wrapped_size, right[0], o.color);
+
+        j = snprintf(buffer, 256, "\e[2K\r\e[%d;%dH%s%s%s", w.ws_row / 2,
+                     (w.ws_col - len) / 2, left, wrapped, right + 1);
+
+      } else {
+        j = snprintf(buffer, 256, "\e[2K\r\e[%d;%dH%s%c%s", w.ws_row / 2,
+                     (w.ws_col - len) / 2, left, right[0], right + 1);
+      }
+      write(STDOUT_FILENO, buffer, j);
+
+      msleep(60000 / o.wpm);
+    }
   }
 
   printf("\e[?25h\n");
